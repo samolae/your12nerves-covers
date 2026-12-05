@@ -1,0 +1,37 @@
+name: Copy books to R2
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Only these Drive ids (comma separated, empty = all missing)'
+        required: false
+      limit:
+        description: 'At most this many books in this run (empty = no limit)'
+        required: false
+concurrency: books
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pikepdf==9.* boto3 gdown
+      - name: rclone for Drive (only when the Drive owner token is set)
+        if: ${{ env.RCLONE_CONF != '' }}
+        env:
+          RCLONE_CONF: ${{ secrets.RCLONE_CONF }}
+        run: |
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+          mkdir -p ~/.config/rclone && printf '%s' "$RCLONE_CONF" > ~/.config/rclone/rclone.conf
+          echo "RCLONE_DRIVE=drive" >> "$GITHUB_ENV"
+      - run: python books/prepare.py
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_KEY: ${{ secrets.R2_KEY }}
+          R2_SECRET: ${{ secrets.R2_SECRET }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          ONLY: ${{ inputs.only }}
+          LIMIT: ${{ inputs.limit }}

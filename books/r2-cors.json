@@ -1,0 +1,9 @@
+[
+  {
+    "AllowedOrigins": ["https://your12nerves.blogspot.com", "http://your12nerves.blogspot.com"],
+    "AllowedMethods": ["GET", "HEAD"],
+    "AllowedHeaders": ["Range"],
+    "ExposeHeaders": ["Content-Range", "Content-Length", "Accept-Ranges"],
+    "MaxAgeSeconds": 86400
+  }
+]
