@@ -9,6 +9,9 @@ on:
         description: 'At most this many books in this run (empty = no limit)'
         required: false
 concurrency: books
+permissions:
+  contents: read
+  id-token: write   # the uploader Worker checks this identity token, so no keys are stored anywhere
 jobs:
   copy:
     runs-on: ubuntu-latest
@@ -18,7 +21,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install pikepdf==9.* boto3 gdown
+      - run: pip install pikepdf==9.* gdown
       - name: rclone for Drive (only when the Drive owner token is set)
         if: ${{ env.RCLONE_CONF != '' }}
         env:
@@ -29,9 +32,6 @@ jobs:
           echo "RCLONE_DRIVE=drive" >> "$GITHUB_ENV"
       - run: python books/prepare.py
         env:
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_KEY: ${{ secrets.R2_KEY }}
-          R2_SECRET: ${{ secrets.R2_SECRET }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          UPLOADER: ${{ vars.UPLOADER_URL }}
           ONLY: ${{ inputs.only }}
           LIMIT: ${{ inputs.limit }}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copy the your12nerves books from Google Drive to Cloudflare R2, ready for the fast reader.
+"""Copy the your12nerves books from Google Drive to Cloudflare R2 (through the uploader Worker), ready for the fast reader.
 
 For every Drive PDF linked from the blog that R2 doesn't have yet:
   1. download it from Drive,
@@ -8,13 +8,54 @@ For every Drive PDF linked from the blog that R2 doesn't have yet:
   3. upload it to R2 as <drive id>.pdf.
 The site looks for <drive id>.pdf in R2 and falls back to the Drive viewer when a book isn't there.
 """
-import json, os, re, subprocess, sys, tempfile, time, urllib.request, pathlib
-import boto3, pikepdf
+import json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, pathlib
+import pikepdf
 
 BLOG = os.environ.get('BLOG', 'https://your12nerves.blogspot.com')
-BUCKET = os.environ['R2_BUCKET']
-s3 = boto3.client('s3', endpoint_url=f"https://{os.environ['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com",
-                  aws_access_key_id=os.environ['R2_KEY'], aws_secret_access_key=os.environ['R2_SECRET'], region_name='auto')
+WORKER = os.environ['UPLOADER'].rstrip('/')      # the Cloudflare Worker that writes into R2
+PART = 48 * 1024 * 1024                          # Workers take request bodies up to 100 MB
+_tok = [None, 0]
+
+
+def token():
+    """A short-lived GitHub Actions identity token; the Worker checks it instead of a stored key."""
+    if time.time() - _tok[1] > 240:
+        url = os.environ['ACTIONS_ID_TOKEN_REQUEST_URL'] + '&audience=your12nerves-books'
+        req = urllib.request.Request(url, headers={'Authorization': 'bearer ' + os.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']})
+        _tok[0], _tok[1] = json.load(urllib.request.urlopen(req, timeout=30))['value'], time.time()
+    return _tok[0]
+
+
+def call(path, data=None, method='POST', **q):
+    url = WORKER + path + ('?' + urllib.parse.urlencode(q) if q else '')
+    for attempt in range(4):
+        try:
+            req = urllib.request.Request(url, data=data, method=method, headers={'Authorization': 'Bearer ' + token(), 'Content-Type': 'application/octet-stream'})
+            return json.load(urllib.request.urlopen(req, timeout=600))
+        except urllib.error.HTTPError as e:
+            if e.code < 500 or attempt == 3:
+                raise RuntimeError(f'{path}: {e.code} {e.read()[:200]!r}')
+        except (urllib.error.URLError, TimeoutError):
+            if attempt == 3:
+                raise
+        time.sleep(5 * (attempt + 1))
+
+
+def upload(path, key):
+    up = call('/create', key=key)['uploadId']
+    parts = []
+    try:
+        with open(path, 'rb') as f:
+            n = 1
+            while chunk := f.read(PART):
+                parts.append(call('/part', chunk, method='PUT', key=key, uploadId=up, n=n))
+                n += 1
+        call('/complete', json.dumps(parts).encode(), key=key, uploadId=up)
+    except Exception:
+        try:
+            call('/abort', key=key, uploadId=up)
+        finally:
+            raise
 DRIVE_RE = re.compile(r'drive\.google\.com/(?:file/d/|open\?id=|uc\?(?:.*&)?id=)([\w-]{20,})')
 ONLY = set(filter(None, os.environ.get('ONLY', '').split(',')))
 LIMIT = int(os.environ.get('LIMIT', '0') or 0)
@@ -36,14 +77,7 @@ def feed_books():
 
 
 def in_r2():
-    have, tok = set(), None
-    while True:
-        kw = {'Bucket': BUCKET, **({'ContinuationToken': tok} if tok else {})}
-        r = s3.list_objects_v2(**kw)
-        have |= {o['Key'] for o in r.get('Contents', [])}
-        if not r.get('IsTruncated'):
-            return have
-        tok = r['NextContinuationToken']
+    return set(call('/list', method='GET'))
 
 
 def download(fid, dst):
@@ -93,8 +127,7 @@ def main():
             try:
                 download(fid, raw)
                 n = optimize(raw, out)
-                s3.upload_file(str(out), BUCKET, f'{fid}.pdf', ExtraArgs={
-                    'ContentType': 'application/pdf', 'CacheControl': 'public, max-age=31536000, immutable'})
+                upload(out, f'{fid}.pdf')
                 mb = out.stat().st_size / 1e6
                 done.append(title)
                 print(f'ok    {title} | {n} pages, {mb:.0f} MB, {time.time() - t0:.0f}s', flush=True)
