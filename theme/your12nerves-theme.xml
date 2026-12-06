@@ -1164,7 +1164,7 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background:url(https:/
   }).observe(document.body, { childList: true, subtree: true, characterData: true });
   /* fast reader: pdf.js asks the server only for the bytes of the pages on screen (range requests),
      draws a quick soft pass first and the sharp pass after, and frees pages far behind */
-  var PDF_BASE = '';
+  var PDF_BASE = 'https://pub-02a22d5fc8fd413faf02874c56903d78.r2.dev/';
   var HOSTED = {}; /* a book whose fast copy failed once in this visit goes back to the Drive viewer */
   var PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
   function hostedUrl(b) { if (P) return P.pdfDemo || null; var s = b.source; return PDF_BASE && s && s.type === 'pdf' && HOSTED[s.id] !== 0 ? PDF_BASE + s.id + '.pdf' : null; }
