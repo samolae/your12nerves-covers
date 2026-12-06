@@ -32,6 +32,6 @@ jobs:
           echo "RCLONE_DRIVE=drive" >> "$GITHUB_ENV"
       - run: python books/prepare.py
         env:
-          UPLOADER: ${{ vars.UPLOADER_URL }}
+          UPLOADER: https://y12n-uploader.mosiavasalome.workers.dev
           ONLY: ${{ inputs.only }}
           LIMIT: ${{ inputs.limit }}
